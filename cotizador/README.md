@@ -113,13 +113,17 @@ end to end: table lookup, round-up, surcharges, margins, ITBMS, quote totals.
 node cotizador/tests/browser.mjs
 ```
 
-41 checks in real headless Chrome (needs Google Chrome; `CHROME=` to point
+103 checks in real headless Chrome (needs Google Chrome; `CHROME=` to point
 elsewhere). It serves the site locally, opens the shipped `index.html` and runs
 `tests/browser-battery.js` inside it: every family's visible fields (computed
 CSS), every fabric option priced against its catalogue cell, all 155 Panel
 Track fabric × rail combinations, motor notice visibility, a mixed quote whose
 rows must sum to the subtotal and ITBMS, the text export, the real PDF export,
-the saved draft, and Nueva cotización.
+the saved draft, and Nueva cotización -- then the Varios paños tab with real
+events: the tabs, typed and pasted sizes priced exactly like the engine, the
+− / + quantity, each size's own options, tela and familia (and a new size
+following the one above, and *Usar en todas*), the motor box and a per-size motor, a price to
+confirm, and adding to the quote with the lines identical to the engine's.
 
 ## The calculator
 
@@ -255,6 +259,50 @@ client quote names the rail and the yards, not PRS's cost of each part.
 The Accesorios page still prints the Panel Track rail at the previous list's
 prices; the Panel Track page's prices supersede it (the extractor reports
 every such replacement).
+
+### Varios paños (many sizes at once)
+
+`bulk.js` / `bulk.css`. A second tab in **Configurar paño**: *Un paño* is the
+form exactly as before; *Varios paños* quotes many windows of one fabric in
+one go. Pick the familia and tela once, type ancho × alto per window (the only
+typing), set the quantity with − / +, and **Agregar N paños a la cotización**.
+Enter moves ancho → alto → next window. Pasting several lines (two columns
+from a spreadsheet) still fills a row per line, but nothing on screen asks for
+it.
+
+**Options belong to each size.** The familia and tela at the top are the
+standard; a size can take another (and *Volver a la tela de arriba* puts it
+back). Those, montaje, 2 vías (curtains), motor, instalación, margen and
+complementos sit behind the size's own options button, out of sight until
+opened, as one list inside the open size. *+ Agregar otra medida* always adds
+a row, so several can be opened first and filled after. So a list where half the windows are
+exterior and half interior needs no extra steps:
+
+- a size typed into an empty row starts with the options of the size above
+  it, so a run of alike windows is set once, and a change part-way down
+  carries on from there;
+- *Usar en todas las medidas* copies one size's options to all;
+- a size whose options are not the plain ones (Interior, no instalación, no
+  margen, no complementos) lists them under it, so nothing changes a price out
+  of sight.
+
+The motor box appears only when a size needs a motor and names which: one
+pick sets it on every size that needs it, and a size can still take a
+different one in its own options (the box then says *Distinto en cada
+medida*). A price PRS likely misprinted asks for a choice on its own row.
+Panel Track stays in *Un paño* (rail, panels and yards per window).
+
+**It never prices anything itself.** Every row goes through
+`CotizadorAPI.priceSpec()` in `calculator.js`, which restates `compute()` /
+`computePanelTrack()` as a pure function. `verify.js` prices ~850 cases both
+ways (the form driven like a person, and `priceSpec`) and requires identical
+quote lines, field for field -- change one and the other has to follow.
+
+A size that cannot be quoted (off the table, price to confirm, bad number) is
+marked on its row and stays behind, with its options, when the rest are added.
+Like the form, new sizes after adding keep montaje and instalación but not
+motor, margin or complementos. The list is kept in
+`localStorage`; Nueva cotización empties it.
 
 ### Known gaps
 

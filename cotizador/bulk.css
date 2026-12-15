@@ -1,0 +1,184 @@
+/* Varios paños -- the second tab of "Configurar paño" (bulk.js).
+   Built from the form's own pieces (seg, field, custom-select, req-alert,
+   live-price, primary-btn, addon picker); only the list of sizes is new. */
+
+/* "Un paño" | "Varios paños" */
+.mode-tabs{display:flex;width:100%;margin:4px 0 18px}
+.mode-tabs button{flex:1;padding:10px 12px;font-size:13.5px}
+
+/* in "Varios paños" the single-paño form steps aside, untouched */
+.config.is-multi > :not(.panel-title):not(.mode-tabs):not(.multi){display:none!important}
+.multi[hidden]{display:none}
+.multi{display:flex;flex-direction:column;gap:16px}
+.m-lead{font-size:13px;color:var(--muted);line-height:1.5;margin-top:-4px}
+
+/* Sized by the room the panel actually has, not by the screen: next to the
+   quote on a laptop the panel is ~380-490px, on a big screen ~540px. When
+   the list has under 420px a size takes two lines and its options stack. */
+.multi{container-type:inline-size}
+
+/* ---- the sizes ---- */
+.m-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:6px}
+.m-head .seg{width:auto}
+.m-head .seg button{flex:0 0 auto}
+.m-title{font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.3px}
+
+.m-cols,.m-row{
+  display:grid;align-items:center;column-gap:6px;
+  grid-template-columns:16px minmax(0,1fr) 10px minmax(0,1fr) 86px minmax(70px,auto) 30px 28px;
+}
+.m-cols{font-size:10.5px;font-weight:600;color:var(--muted);letter-spacing:.4px;text-transform:uppercase;
+  padding:0 8px;margin-bottom:-10px}
+.m-cols .c{text-align:center}
+.m-cols .r{text-align:right}
+
+.m-rows{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.m-row{padding:6px 8px;border-radius:14px;row-gap:0;border:1px solid transparent;transition:background .15s,border-color .15s;min-width:0}
+.m-row > *{min-width:0}
+/* the open size becomes the one card: its options sit inside it */
+.m-row.is-open{background:var(--paper);border-color:var(--line);box-shadow:0 14px 30px -22px rgba(67,10,26,.5);
+  padding-top:10px;margin:6px 0}
+.m-n{font-size:12px;font-weight:600;color:var(--muted);text-align:center}
+.m-x{color:var(--muted);text-align:center;font-size:13px}
+.m-in{
+  width:100%;min-width:0;font:inherit;font-size:15px;font-weight:500;color:var(--ink);
+  padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--off);
+  transition:border-color .15s,box-shadow .15s,background .15s;font-variant-numeric:tabular-nums;
+}
+.m-in::placeholder{color:#c9bfb2;font-weight:400}
+.m-in:focus{outline:none;border-color:var(--wine);box-shadow:0 0 0 3px rgba(93,15,37,.1);background:#fff}
+.m-row.is-bad .m-in{border-color:#e2b4bd}
+
+/* quantity is clicked, not typed */
+.m-qty{display:flex;align-items:center;justify-content:space-between;
+  border:1px solid var(--line);border-radius:10px;background:var(--off);height:40px;overflow:hidden}
+.m-qty button{border:none;background:transparent;width:27px;height:100%;font-size:16px;padding:0;
+  color:var(--wine);cursor:pointer;transition:background .15s;flex:0 0 auto}
+.m-qty button:hover{background:var(--cream-soft)}
+.m-qty span{font-weight:600;font-size:14px;min-width:18px;text-align:center}
+
+.m-price{text-align:right;font-weight:600;color:var(--wine);font-size:13.5px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.m-price small{display:block;font-size:10.5px;font-weight:500;color:var(--muted)}
+.m-row.is-bad .m-price{color:var(--muted);font-weight:500}
+
+/* this size's options, and taking it away: two icons, never two × */
+.m-opt,.m-del{width:30px;height:32px;border-radius:8px;border:none;background:transparent;
+  cursor:pointer;display:grid;place-items:center;position:relative;transition:.15s;padding:0;justify-self:center}
+.m-del{width:28px}
+.m-opt svg{width:17px;height:17px}
+.m-del svg{width:16px;height:16px}
+.m-opt{color:var(--muted)}
+.m-opt:hover{color:var(--wine);background:var(--cream-soft)}
+.m-row.has-opts .m-opt{color:var(--wine)}
+.m-row.has-opts .m-opt::after{content:"";position:absolute;top:5px;right:4px;width:6px;height:6px;border-radius:50%;background:var(--gold)}
+.m-row.is-open .m-opt{background:var(--wine);color:var(--cream)}
+.m-row.is-open .m-opt::after{display:none}
+.m-del{color:var(--muted);opacity:.45}
+.m-row:hover .m-del,.m-del:focus-visible{opacity:.85}
+.m-del:hover{background:#f7e6ea;color:#a8233f;opacity:1}
+
+/* what a size has and needs, right under it */
+.m-msg{grid-column:2 / -1;display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.m-msg:empty{display:none}
+.m-msg > *:first-child{margin-top:6px}
+.m-msg > *{max-width:100%}
+.m-tags{border:none;background:transparent;padding:0;font:inherit;font-size:11.5px;font-weight:500;
+  color:var(--wine-soft);cursor:pointer;text-align:left;line-height:1.5;overflow-wrap:anywhere}
+.m-tags:hover{text-decoration:underline}
+.m-err,.m-warn{font-size:11.5px;line-height:1.45;overflow-wrap:anywhere}
+.m-err{color:#a8233f;font-weight:500}
+.m-warn{color:var(--gold)}
+.m-flag{align-self:stretch;display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11.5px;color:var(--wine-soft);
+  background:var(--cream-soft);border:1px solid #ecd9b0;border-radius:10px;padding:8px 10px}
+.m-flag span{flex:1 1 100%}
+.m-flag button{font:inherit;font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;cursor:pointer;
+  border:1px solid #dcc394;background:var(--paper);color:var(--ink);transition:.15s;max-width:100%;white-space:normal;text-align:left}
+.m-flag button:hover{border-color:var(--wine)}
+.m-flag button.on{background:var(--wine);border-color:var(--wine);color:var(--cream)}
+
+.m-add{align-self:stretch;border:1px dashed #dccbb4;border-radius:12px;background:transparent;font:inherit;
+  font-size:13.5px;font-weight:600;color:var(--wine);cursor:pointer;padding:11px;margin-top:-6px;transition:.15s}
+.m-add:hover{border-color:var(--wine);background:var(--off)}
+
+/* ---- the options, inside the open size: one flat list, no boxes in boxes ---- */
+.m-panel{grid-column:1 / -1;margin:12px -8px 0;padding:2px 16px 14px;border-top:1px solid var(--line);
+  display:flex;flex-direction:column;min-width:0}
+.m-panel[hidden]{display:none}
+.mp-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding:12px 0 4px}
+.mp-head strong{font-size:14px;font-weight:600;color:var(--ink)}
+.mp-link{border:none;background:transparent;font:inherit;font-size:12.5px;font-weight:600;color:var(--wine);cursor:pointer;padding:4px 0}
+.mp-link:hover{text-decoration:underline}
+.mp-link[hidden]{display:none}
+
+.mp-list{display:flex;flex-direction:column}
+.mp-item{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:12px;
+  padding:10px 0;border-bottom:1px solid var(--line)}
+.mp-item:last-child{border-bottom:none}
+.mp-item[hidden]{display:none}
+.mp-label{font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.2px}
+.mp-val{min-width:0}
+.mp-val > .custom-select{width:100%;min-width:0}
+.mp-val .cs-trigger{background:var(--off)}
+.mp-val .seg{display:flex;width:100%}
+.mp-val .seg button{flex:1;padding:8px 10px;font-size:13px;min-width:0}
+.mp-check{display:flex;align-items:center;gap:10px;font-size:13.5px;font-weight:500;color:var(--ink);cursor:pointer;min-height:38px}
+.mp-check input{width:18px;height:18px;accent-color:var(--wine);margin:0;flex:0 0 auto}
+.mp-margin{display:flex;gap:8px;align-items:stretch;min-width:0}
+.mp-margin input{flex:1 1 60px;width:0;min-width:0;font:inherit;font-size:15px;font-weight:500;color:var(--ink);
+  padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--off)}
+.mp-margin input:focus{outline:none;border-color:var(--wine);box-shadow:0 0 0 3px rgba(93,15,37,.1);background:#fff}
+.mp-margin .seg{flex:0 0 108px;width:auto}
+
+/* complementos: label on top, the picker gets the full width and wraps as it needs */
+#mpAddons{grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+#mpAddons .mp-val{display:flex;flex-direction:column;gap:8px}
+#mpAddons .addon-picker{flex-wrap:wrap;min-width:0}
+#mpAddons .addon-picker .custom-select{flex:1 1 130px;min-width:0}
+#mpAddons .addon-picker .custom-select.wide{flex:999 1 180px}
+#mpAddons .addon-picker .cs-trigger{background:var(--off)}
+#mpAddons .addon-name{flex:999 1 140px;min-width:0;width:0}
+#mpAddons .addon-custom{margin-top:0;flex:1 1 90px;display:flex;min-width:0}
+#mpAddons .addon-custom[hidden]{display:none}
+#mpAddons .addon-custom input{flex:1;width:0;min-width:0}
+.mp-addbtn{align-self:flex-start;padding:9px 16px}
+#mpAddons .addon-list{margin:0}
+#mpAddons .addon-list:empty{display:none}
+#mpAddons .addon-list li{background:var(--off);min-width:0}
+#mpAddons .ad-name{overflow-wrap:anywhere}
+#mpAddons .ad-del{display:grid;place-items:center;color:var(--muted);opacity:.7;width:26px;height:26px;border-radius:7px}
+#mpAddons .ad-del svg{width:15px;height:15px}
+#mpAddons .ad-del:hover{opacity:1;color:#a8233f;background:#f7e6ea}
+
+.mp-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:stretch;padding-top:12px;border-top:1px solid var(--line);margin-top:4px}
+.mp-foot .ghost-btn{flex:1 1 220px;min-width:0;white-space:normal}
+.mp-done{flex:1 0 auto;max-width:140px;font:inherit;font-size:14px;font-weight:600;padding:11px 22px;border-radius:10px;border:none;
+  background:var(--wine);color:var(--cream);cursor:pointer;transition:.15s}
+.mp-done:hover{background:var(--wine-soft)}
+
+.multi .req-alert{margin:0}
+.multi .live-price{margin:0}
+.multi .primary-btn{margin-top:-4px}
+.multi .cs-value{min-width:0}
+
+/* ---- narrower panel: a size on two lines ---- */
+@container (max-width:419px){
+  .m-cols{display:none}
+  .m-row{grid-template-columns:16px minmax(0,1fr) 10px minmax(0,1fr) 30px;row-gap:8px;
+    padding:10px 6px;border-radius:0;border-width:0 0 1px;border-bottom-color:var(--line)}
+  .m-row.is-open{border-radius:14px;border-width:1px;padding:10px 6px}
+  .m-del{grid-column:5;grid-row:1}
+  .m-qty{grid-column:2;grid-row:2;justify-self:start;width:100%;max-width:120px}
+  .m-price{grid-column:3 / 5;grid-row:2}
+  .m-opt{grid-column:5;grid-row:2}
+  .m-msg{grid-column:2 / -1}
+  .m-panel{margin:10px -6px 0;padding:2px 12px 12px}
+  .field-grid{grid-template-columns:minmax(0,1fr)}
+}
+/* ---- narrowest: the options stack, label over control ---- */
+@container (max-width:419px){
+  .mp-item{grid-template-columns:minmax(0,1fr);gap:7px;padding:11px 0}
+  .mp-addbtn{align-self:stretch}
+  .mp-foot{flex-direction:column-reverse}
+  .mp-foot .ghost-btn{flex:0 0 auto}
+  .mp-done{max-width:none}
+}

@@ -1139,4 +1139,209 @@ check("a draft saved before this update restores with its totals unchanged", () 
           `restored line reads "tabla 36"×42"", subtotal ${f.get("qdSubtotal").textContent}`];
 });
 
+/* ---------------- varios paños: priceSpec must equal the form ----------------
+   Varios paños prices through priceSpec(), not through the form. Every case
+   below is priced both ways -- the form driven like a person would, and the
+   spec handed straight to priceSpec -- and the quote lines must be identical,
+   field for field. A case the form refuses must be refused by the sheet too. */
+{
+  const canon = v => JSON.stringify(v, (k, x) =>
+    x && typeof x === "object" && !Array.isArray(x)
+      ? Object.fromEntries(Object.keys(x).sort().map(key => [key, x[key]])) : x);
+  const clickSeg = (f, seg, data) => {
+    const btn = new (require("./dom-stub").El)();
+    Object.assign(btn.dataset, data);
+    btn.closest = () => btn;
+    f.get(seg).fireWith("click", btn);
+  };
+
+  /* One case through the form. Returns { line | null, display }. */
+  function viaForm(c) {
+    const f = boot();
+    const api = f.sandbox.CotizadorAPI;
+    f.pickOption("familyDrop", c.family);
+    if (c.ways === 2) f.setWays(2);
+    f.get("mountSel").value = c.mount || "Interior";
+    if (c.marginMode === "fixed") clickSeg(f, "lineMarginSeg", { mode: "fixed" });
+    let r;
+    if (c.pt) {
+      f.get("installChk").checked = !!c.install;
+      f.get("lineMargin").value = String(c.margin || 0);
+      r = f.panelTrack({ telaIndex: c.pt.tela, railIndex: c.pt.rail, w: c.w, h: c.h,
+                         yards: c.pt.yards, panels: c.pt.panels, qty: c.qty || 1 });
+    } else {
+      r = f.price({ tableIndex: c.ti, fabricIndex: c.fi, w: c.w, h: c.h, qty: c.qty || 1,
+                    install: !!c.install, lineMargin: String(c.margin || 0),
+                    motorIndex: c.motor ?? null });
+      if (c.pc) { f.choosePrice(c.pc); r = { ...r, disabled: f.get("addBtn").disabled,
+                                              display: f.get("lpValue").textContent }; }
+    }
+    for (const a of c.addons || []) {
+      if (a.kind === "personalizado")
+        f.addAddon("pano", { kind: a.kind, customName: a.label, customDesc: a.detail,
+                             customPrice: a.price, qty: a.qty });
+      else f.addAddon("pano", { kind: a.kind, itemIndex: a.idx, qty: a.qty });
+    }
+    const disabled = f.get("addBtn").disabled;
+    const display = f.get("lpValue").textContent;
+    if (disabled) return { line: null, display };
+    f.get("addBtn").fire("click");
+    const ls = api.getLines();
+    return { line: ls[ls.length - 1], display };
+  }
+
+  const engine = boot().sandbox.CotizadorAPI;
+  function viaSpec(c) {
+    return engine.priceSpec({
+      fab: c.pt ? `pt:${c.pt.tela}` : `${c.ti}:${c.fi}`, w: c.w, h: c.h, qty: c.qty || 1,
+      mount: c.mount, install: !!c.install, ways: c.ways || 1,
+      rail: c.pt ? c.pt.rail : null, panels: c.pt ? c.pt.panels : null,
+      yards: c.pt ? c.pt.yards : null, motor: c.motor ?? null,
+      margin: c.margin || 0, marginMode: c.marginMode || "pct",
+      pc: c.pc || null, pcKey: c.pc ? "__auto__" : null, addons: c.addons || [],
+    });
+  }
+  /* the flagged-price key is the sheet's own bookkeeping: resolve it the way
+     the inspector does, by reading it off an unchosen pricing first */
+  function specWithKey(c) {
+    if (!c.pc) return viaSpec(c);
+    const first = viaSpec({ ...c, pc: null });
+    const key = first.flag && first.flag.key;
+    return engine.priceSpec({ ...specOf(c), pc: c.pc, pcKey: key });
+  }
+  const specOf = c => ({
+    fab: c.pt ? `pt:${c.pt.tela}` : `${c.ti}:${c.fi}`, w: c.w, h: c.h, qty: c.qty || 1,
+    mount: c.mount, install: !!c.install, ways: c.ways || 1,
+    rail: c.pt ? c.pt.rail : null, panels: c.pt ? c.pt.panels : null,
+    yards: c.pt ? c.pt.yards : null, motor: c.motor ?? null,
+    margin: c.margin || 0, marginMode: c.marginMode || "pct", addons: c.addons || [],
+  });
+
+  // ---- build the cases ----
+  const cases = [];
+  const MOTOR_N = engine.MOTORS.length;
+  CATALOG.forEach((t, ti) => {
+    if (t.type !== "fabric_matrix" || !t.prices.length) return;
+    const fabrics = t.fabrics && t.fabrics.length ? t.fabrics : [t.name];
+    const W = t.widths_in, H = t.heights_in;
+    const cells = [];
+    const seen = new Set();
+    const addCell = (i, j, why) => {
+      if (i < 0 || j < 0 || seen.has(`${i}|${j}`)) return;
+      seen.add(`${i}|${j}`); cells.push({ i, j, why });
+    };
+    // first priced cell, a middle one, the last one, each requirement and flag
+    for (let i = 0; i < H.length && !cells.length; i++)
+      for (let j = 0; j < W.length; j++) if (t.prices[i][j] != null) { addCell(i, j, "first"); break; }
+    addCell(Math.floor(H.length / 2), Math.floor(W.length / 2), "middle");
+    addCell(H.length - 1, W.length - 1, "last");
+    const reqSeen = new Set();
+    for (let i = 0; i < H.length; i++) for (let j = 0; j < W.length; j++) {
+      const r = t.requirements[i][j];
+      if (r && !reqSeen.has(r)) { reqSeen.add(r); addCell(i, j, r); }
+      if (t.price_checks && t.price_checks[i] && t.price_checks[i][j]) addCell(i, j, "flag");
+    }
+    const family = t.category;
+    fabrics.forEach((_, fi) => {
+      cells.forEach(({ i, j, why }, k) => {
+        const ways = t.drapery && k % 2 ? 2 : 1;
+        const base = { family, ti, fi, w: W[j] * ways - (k % 3 === 1 ? 0.6 : 0),
+                       h: H[i] - (k % 3 === 2 ? 0.4 : 0), ways,
+                       qty: 1 + (k % 3), install: k % 2 === 0,
+                       margin: [0, 12, 30][k % 3], marginMode: k % 3 === 2 ? "fixed" : "pct",
+                       mount: k % 2 ? "Exterior" : "Interior" };
+        if (why === "flag") {
+          cases.push({ ...base });                        // refused until chosen
+          cases.push({ ...base, pc: "list" });
+          cases.push({ ...base, pc: "next" });
+        } else if (why === "motorization") {
+          cases.push({ ...base });
+          cases.push({ ...base, motor: 0 });
+          cases.push({ ...base, motor: MOTOR_N - 1 });
+        } else cases.push(base);
+      });
+      // one past the table, which both must refuse
+      if (fi === 0) cases.push({ family, ti, fi, w: Math.max(...W) + 5, h: H[0] });
+    });
+  });
+  // complementos on a roller and on a curtain
+  const roller = CATALOG.findIndex(t => t.category === "Roller Shades" && t.type === "fabric_matrix");
+  const curtain = CATALOG.findIndex(t => t.type === "fabric_matrix" && t.drapery);
+  const shadeKinds = engine.kindsFor("Roller Shades").filter(g => g.kind !== "personalizado");
+  const drapeKinds = engine.kindsFor("Cortinas de Tela").filter(g => g.kind !== "personalizado");
+  const custom = { kind: "personalizado", label: "Desmontaje de cortina vieja",
+                   detail: "incluye retiro", price: 15.5, qty: 2 };
+  /* an item with no price at this size is one the form will not attach (it
+     toasts and the paño goes on without it); the sheet flags the row instead
+     of dropping it quietly -- checked on its own below */
+  const prices = (g, idx, w, h) => engine.addonUnitPrice(g, g.items[idx], { w, h }) != null;
+  let unpriced = null;
+  for (const g of shadeKinds) for (const idx of [0, g.items.length - 1]) {
+    if (!prices(g, idx, 60, 72)) { unpriced = unpriced || { kind: g.kind, idx, qty: 1 }; continue; }
+    cases.push({ family: "Roller Shades", ti: roller, fi: 0, w: 60, h: 72, qty: 2,
+                 addons: [{ kind: g.kind, idx, qty: 1 + idx % 2 }, custom] });
+  }
+  for (const g of drapeKinds) for (const idx of [0, g.items.length - 1]) {
+    if (!prices(g, idx, 100, 90)) continue;
+    cases.push({ family: "Cortinas de Tela", ti: curtain, fi: 0, w: 100, h: 90, ways: 2,
+                 addons: [{ kind: g.kind, idx, qty: 1 }] });
+  }
+  // panel track: every fabric on one rail, every rail on one fabric, and the refusals
+  const PTt = engine.PT;
+  PTt.telas.forEach((_, tela) => cases.push({ family: "Panel Track", pt: { tela, rail: 0, yards: 6.5, panels: 2 },
+                                              w: 60, h: 96, qty: 2, install: true, margin: 10 }));
+  PTt.rails.forEach((r, rail) => {
+    const j = r.prices.findIndex(p => p != null);
+    cases.push({ family: "Panel Track", pt: { tela: 1, rail, yards: 9.25, panels: 3 },
+                 w: r.widths_in[j] - 1, h: 100, margin: 25, marginMode: "fixed" });
+  });
+  cases.push({ family: "Panel Track", pt: { tela: 0, rail: 0, yards: 0.5, panels: 2 }, w: 60, h: 96 });
+  cases.push({ family: "Panel Track", pt: { tela: 0, rail: 0, yards: 40, panels: 2 }, w: 60, h: 96 });
+  cases.push({ family: "Panel Track", pt: { tela: 0, rail: 0, yards: 6, panels: 2 }, w: 9999, h: 96 });
+
+  let same = 0, diff = [], refuse = [];
+  for (const c of cases) {
+    const form = viaForm(c);
+    const spec = specWithKey(c);
+    if (!form.line !== !spec.line) {
+      refuse.push(`${c.family} t${c.ti}:${c.fi} ${c.w}x${c.h} pc=${c.pc} m=${c.motor}: form ${form.line ? "adds" : "refuses"} (${form.display}), sheet ${spec.line ? "adds" : "refuses"} (${spec.msgs.map(m => m.text).join("; ")})`);
+      continue;
+    }
+    if (!form.line) { same++; continue; }
+    if (canon(form.line) === canon(spec.line) && form.display === spec.value) same++;
+    else diff.push(`${c.family} t${c.ti}:${c.fi} ${c.w}x${c.h}: form ${canon(form.line)} ${form.display} / sheet ${canon(spec.line)} ${spec.value}`);
+  }
+  check(`varios paños prices every case exactly as the form (${cases.length} cases)`, () =>
+    [diff.length === 0 && refuse.length === 0 && cases.length > 800,
+     `${same}/${cases.length} identical` + (diff.length ? ` · DIFF ${diff.slice(0, 2).join(" | ")}` : "")
+       + (refuse.length ? ` · REFUSAL MISMATCH ${refuse.slice(0, 3).join(" | ")}` : "")]);
+
+  check("varios paños: a complemento with no price at this size stops the row, never vanishes", () => {
+    if (!unpriced) return [true, "every sampled item prices at 60x72"];
+    const r = engine.priceSpec({ fab: `${roller}:0`, w: 60, h: 72, qty: 1, addons: [unpriced] });
+    return [!r.line && r.msgs.some(m => /no tiene precio/.test(m.text)),
+            r.msgs.map(m => m.text).join("; ")];
+  });
+
+  check("varios paños: a complemento for the other kind of product is refused", () => {
+    const g = drapeKinds[0];
+    const r = engine.priceSpec({ fab: `${roller}:0`, w: 60, h: 72, qty: 1,
+                                 addons: [{ kind: g.kind, idx: 0, qty: 1 }] });
+    return [!r.line && r.msgs.some(m => /no aplica/.test(m.text)), r.msgs.map(m => m.text).join("; ")];
+  });
+
+  check("varios paños: a flagged price is refused until chosen, and a stale choice is forgotten", () => {
+    const fi = CATALOG.findIndex(t => (t.price_checks || []).some(r => r.some(Boolean)));
+    const t = CATALOG[fi];
+    let cell;
+    t.price_checks.forEach((r, i) => r.forEach((x, j) => { if (x && !cell) cell = [i, j]; }));
+    const spec = { fab: `${fi}:0`, w: t.widths_in[cell[1]], h: t.heights_in[cell[0]], qty: 1 };
+    const a = engine.priceSpec(spec);
+    const b = engine.priceSpec({ ...spec, pc: "list", pcKey: a.flag.key });
+    const c = engine.priceSpec({ ...spec, pc: "list", pcKey: "otra|0|0" });
+    return [!a.line && a.level === "error" && b.line && !c.line,
+            `unchosen ${a.level}, chosen ${b.level}, stale ${c.level}`];
+  });
+}
+
 out.forEach(r => console.log(JSON.stringify(r)));

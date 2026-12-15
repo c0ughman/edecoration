@@ -267,14 +267,17 @@
   // ---------- populate selectors ----------
   /* Families in price-list order. The cortinas de tela tables are read after
      the rest of the list, so catalogue order alone would put them last. */
-  function buildFamilies() {
+  function familyList() {
     const first = new Map();
     FABRICS.forEach(t => {
       if (!first.has(t.category) || t.page < first.get(t.category))
         first.set(t.category, t.page);
     });
     if (PT && !first.has(PT_FAMILY)) first.set(PT_FAMILY, PT.page);
-    const fams = [...first.keys()].sort((a, b) => first.get(a) - first.get(b));
+    return [...first.keys()].sort((a, b) => first.get(a) - first.get(b));
+  }
+  function buildFamilies() {
+    const fams = familyList();
     $("familyDrop")._rebuild(fams.map(f => ({ value: f, label: f })));
     familySel.value = fams[0] || "";
     onFamilyChange();
@@ -309,7 +312,12 @@
      so each gets its own entry and a quote names only the one chosen. The
      option value is "<table index>:<fabric index>". */
   function buildFabrics() {
-    const fam = familySel.value;
+    const opts = fabricOptions(familySel.value);
+    $("fabricDrop")._rebuild(opts);
+    fabricSel.value = opts[0]?.value || "";
+    compute();
+  }
+  function fabricOptions(fam) {
     const opts = [];
     if (PT && fam === PT_FAMILY) {
       PT.telas.forEach((t, i) => opts.push({
@@ -322,9 +330,7 @@
         .forEach((name, fi) => opts.push({ value: `${ti}:${fi}`, label: name }));
     });
     opts.sort((a, b) => a.label.localeCompare(b.label, "es"));
-    $("fabricDrop")._rebuild(opts);
-    fabricSel.value = opts[0]?.value || "";
-    compute();
+    return opts;
   }
 
   /* "12:3" -> the table and the single fabric selected within it. */
@@ -579,6 +585,221 @@
   }
 
   const railName = r => `${r.ways} vía${r.ways > 1 ? "s" : ""} · ${r.channels} canales`;
+
+  /* ---------- pricing a paño without the form (varios paños) ----------
+
+     The bulk sheet prices dozens of paños at once, so it cannot drive the
+     form. This is compute() and computePanelTrack() restated as a pure
+     function of one paño's spec: the same lookups, the same rules, the same
+     refusals, and a line built field for field as addLine() would store it.
+     tests/verify.js holds the two to each other on every family -- if one
+     moves, the other has to move with it.
+
+     spec: { fab "ti:fi" | "pt:i", w, h (inches), qty, mount, install,
+             ways, rail, panels, yards, motor (index), margin, marginMode,
+             pc "list"|"next", pcKey, addons [{kind, idx, qty} |
+             {kind:"personalizado", label, detail, price, qty}] }
+
+     Returns { level: "ok"|"warn"|"error", msgs, line, value, meta, notes,
+               flag, motorInfo, ptInfo, table }. `line` is null on error. */
+  function priceSpec(spec) {
+    const msgs = [];
+    const res = { level: "ok", msgs, line: null, value: "—", meta: "", notes: [],
+                  flag: null, motorInfo: null, ptInfo: "", table: null };
+    const err = (text, value) => {
+      msgs.push({ level: "error", text });
+      res.level = "error";
+      if (value) res.value = value;
+      return res;
+    };
+    const warn = text => {
+      msgs.push({ level: "warn", text });
+      if (res.level === "ok") res.level = "warn";
+    };
+    const fab = String(spec.fab || "");
+    const w = spec.w, h = spec.h;
+    const qty = spec.qty;
+    if (!fab) return err("Falta la tela");
+    if (!(w > 0)) return err("Falta el ancho");
+    if (!(h > 0)) return err("Falta el alto");
+    if (!(qty >= 1) || qty !== Math.floor(qty)) return err("Cantidad inválida");
+    const base = {
+      mount: spec.mount || "Interior", install: !!spec.install,
+      lineMargin: num(spec.margin), lineMarginMode: spec.marginMode === "fixed" ? "fixed" : "pct",
+    };
+
+    /* complementos, priced against this paño exactly as repriceAddons does */
+    function addonsFor(family, dims) {
+      const out = [];
+      const applies = appliesTo(family);
+      for (const a of spec.addons || []) {
+        const q = Math.max(1, parseInt(a.qty) || 1);
+        if (a.kind === CUSTOM_KIND) {
+          out.push({ kind: CUSTOM_KIND, label: a.label, price: num(a.price), qty: q,
+                     detail: a.detail || "" });
+          continue;
+        }
+        const g = groupOf(a.kind), item = g && g.items[a.idx];
+        if (!item) { err("Un complemento ya no existe en la lista"); return null; }
+        if (g.scope !== "pano" || (g.applies_to || "shade") !== applies) {
+          err(`«${item.label}» no aplica a ${family}`); return null;
+        }
+        const p = addonUnitPrice(g, item, dims);
+        if (p == null) { err(`«${item.label}» no tiene precio para esta medida`); return null; }
+        out.push({ kind: a.kind, label: item.label, price: p, qty: q,
+                   detail: addonDetail(g, item, dims), ref: { kind: a.kind, idx: a.idx } });
+      }
+      return out;
+    }
+
+    if (fab.startsWith("pt:")) {
+      const tela = PT && PT.telas[+fab.slice(3)];
+      if (!tela) return err("Tela no encontrada");
+      const rail = spec.rail == null || spec.rail === "" ? null : PT.rails[+spec.rail];
+      if (!rail) return err("Elige el riel (vías · canales)");
+      const yards = Math.round(parseFloat(spec.yards) * 1000) / 1000;
+      const panels = parseInt(spec.panels);
+      const overlap = PT.overlap_per_panel_in || 0;
+      res.notes = [PT.rail_includes ? `El riel incluye ${PT.rail_includes}.` : null,
+                   ...(PT.notes || [])].filter(Boolean);
+      if (!(panels > 0)) return err("Indica el número de paneles");
+      const bolt = tela.bolt_width_in;
+      const panelW = w / panels + overlap, fabricW = w + overlap * panels;
+      const minYards = Math.ceil(fabricW * h / (bolt * 36) * 100) / 100;
+      const vertical = panels * Math.ceil(panelW / bolt) * h / 36;
+      const railroad = h <= bolt ? fabricW / 36 : null;
+      const lowRef = Math.ceil(Math.min(vertical, railroad ?? Infinity) * 100) / 100;
+      const highRef = Math.ceil(Math.max(vertical, railroad ?? 0) * 100) / 100;
+      res.ptInfo = `Cada panel: ${round1(panelW)}" de ancho `
+        + `(${round1(w)}" ÷ ${panels}${overlap ? ` + ${overlap}" de traslape` : ""})`
+        + ` · tela de ${bolt}" de ancho · referencia sin bastas: `
+        + (lowRef === highRef ? `${lowRef} yd` : `${lowRef}–${highRef} yd`);
+      const wi = pickIndex(rail.widths_in, w);
+      if (wi < 0) return err(`Fuera de rango · máximo ${Math.max(...rail.widths_in)}" de ancho para este riel`,
+                             "Fuera de rango");
+      const railPrice = rail.prices[wi];
+      if (railPrice == null)
+        return err(`Sin precio de riel ${railName(rail)} a ${rail.widths_in[wi]}" · consultar`, "Consultar");
+      if (!(yards > 0)) return err("Ingresa las yardas de tela");
+      if (yards < minYards)
+        return err(`La tela no alcanza: con ${panels} paneles de ${round1(panelW)}" × ${round1(h)}" se necesitan al menos ${minYards} yd`,
+                   "Revisar yardas");
+      if (yards < lowRef) warn(`Menos yardas que el corte más corto (${lowRef} yd sin bastas) · verifica`);
+      else if (yards > highRef * 2) warn(`Yardas muy por encima de lo normal (${highRef} yd sin bastas) · verifica`);
+      const alt = conflictAt(rail, rail.widths_in[wi]);
+      if (alt) warn(`La lista PRS trae dos precios para este riel (${alt}) · se cotiza el mayor`);
+      const telaCost = Math.round(yards * tela.price_per_yard * 100) / 100;
+      const unitPrice = Math.round((railPrice + telaCost) * 100) / 100;
+      const addons = addonsFor(PT.category, { w, h });
+      if (!addons) return res;
+      res.line = {
+        kind: "panel_track", fabric: tela.name, category: PT.category,
+        reqWidth: rail.widths_in[wi], reqHeight: null,
+        askW: round1(w), askH: round1(h), qty, unitPrice, req: null, motor: null,
+        addons, ...base,
+        tableLabel: `riel ${rail.widths_in[wi]}"`,
+        detail: `Riel ${railName(rail)} · tela ${yards} yd`,
+        pt: { ways: rail.ways, channels: rail.channels, railPrice,
+              yards, pricePerYard: tela.price_per_yard, telaCost },
+      };
+      res.meta = [`Riel ${railName(rail)} · tabla ${rail.widths_in[wi]}" ${money(railPrice)}`,
+                  `tela ${yards} yd × ${money(tela.price_per_yard)} = ${money(telaCost)}`].join(" · ");
+      return finish(res, spec);
+    }
+
+    const [ti, fi] = fab.split(":").map(Number);
+    const table = CATALOG[ti];
+    if (!table || table.type !== "fabric_matrix" || !table.prices.length) return err("Tela no encontrada");
+    res.table = table;
+    const names = table.fabrics && table.fabrics.length ? table.fabrics : [table.name];
+    const fabricName = names[fi || 0] || names[0];
+    const ways = table.drapery ? (spec.ways === 2 ? 2 : 1) : 1;
+    res.notes = relevantNotes(table, null, w);
+
+    const wi = pickIndex(table.widths_in, w / ways);
+    const hi = pickIndex(table.heights_in, h);
+    if (wi < 0 || hi < 0) {
+      const maxW = Math.max(...table.widths_in), maxH = Math.max(...table.heights_in);
+      return err(ways > 1
+        ? `Fuera de rango · máximo ${maxW * ways}" ancho total (${ways} paños de ${maxW}") × ${maxH}" alto`
+        : `Fuera de rango · máximo ${maxW}" ancho × ${maxH}" alto`, "Fuera de rango");
+    }
+    if (table.prices[hi][wi] == null) return err("Celda sin precio en la lista · consultar", "Consultar");
+
+    const checks = table.price_checks || [];
+    const flagged = !!(checks[hi] && checks[hi][wi]);
+    let priceRow = hi, next = -1, choice = null;
+    if (flagged) {
+      for (let k = hi + 1; k < table.heights_in.length; k++)
+        if (table.prices[k][wi] != null && !(checks[k] && checks[k][wi])) { next = k; break; }
+      const key = `${fab}|${hi}|${wi}`;
+      choice = spec.pcKey === key ? spec.pc || null : null;
+      if (choice === "next" && next < 0) choice = null;
+      if (choice === "next") priceRow = next;
+      const listP = table.prices[hi][wi];
+      res.flag = {
+        key, choice, list: listP,
+        next: next >= 0 ? table.prices[next][wi] : null,
+        nextH: next >= 0 ? table.heights_in[next] : null,
+        why: `La lista PRS trae ${money(listP)} para ${table.widths_in[wi]}" × ${table.heights_in[hi]}", `
+          + (next >= 0
+            ? `más que la medida siguiente (${table.widths_in[wi]}" × ${table.heights_in[next]}": ${money(table.prices[next][wi])}). `
+            : "muy por encima de las medidas vecinas. ")
+          + "Probablemente es un error de la lista.",
+      };
+    }
+    const cellPrice = table.prices[priceRow][wi];
+    const unitPrice = cellPrice * ways;
+    const req = table.requirements[hi][wi];
+    const needsMotor = req === "motorization";
+    const motorOffered = needsMotor && motorsServe(table.category);
+    const motorPick = motorOffered && spec.motor != null && spec.motor !== ""
+      ? MOTORS[+spec.motor] || null : null;
+    res.notes = relevantNotes(table, req, w).filter(n =>
+      !(needsMotor && n === (table.requirement_legend || {})[req]));
+    if (needsMotor) {
+      res.motorInfo = { offered: motorOffered, why: (table.requirement_legend || {})[req] || "" };
+      if (!motorOffered) warn(NO_MOTOR_WARN);
+      else if (!motorPick) warn("Requiere motorización · " + MOTOR_WARN);
+    }
+    const info = reqInfo(req);
+    if (info && !needsMotor) warn(info.badge || "Requiere " + info.label);
+
+    const addons = addonsFor(table.category, { w, h });
+    if (!addons) return res;
+
+    const tableSize = `${table.widths_in[wi]}"×${table.heights_in[priceRow]}"`;
+    const line = {
+      fabric: fabricName, category: table.category,
+      reqWidth: table.widths_in[wi], reqHeight: table.heights_in[priceRow],
+      askW: round1(w), askH: round1(h), qty, unitPrice, req,
+      motor: motorPick, addons, ...base,
+    };
+    if (ways > 1) {
+      line.ways = ways;
+      line.tableLabel = `${ways} paños · tabla ${tableSize}`;
+      line.detail = `Apertura a ${ways} vías · ${ways} paños de ${round1(w / ways)}"`;
+    }
+    if (flagged) line.priceChoice = choice;
+    const bits = [`Tabla ${table.widths_in[wi]}" × ${table.heights_in[priceRow]}"`];
+    if (ways > 1) bits.push(`${ways} paños de ${round1(w / ways)}" × ${money(cellPrice)}`);
+    if (line.motor) bits.push(`tela ${money(unitPrice)} + motor ${money(line.motor.price)}`);
+    res.meta = bits.join(" · ");
+    if (flagged && !choice) {
+      res.line = null;
+      return err("Precio a confirmar · elige qué precio usar", "Confirmar");
+    }
+    res.line = line;
+    return finish(res, spec);
+  }
+
+  function finish(res, spec) {
+    const unit = lineUnit(res.line) + motorUnit(res.line);
+    res.value = money(unit);
+    res.unit = unit;
+    res.total = unit * res.line.qty;
+    return res;
+  }
 
   /* "p. 46: $43.64 · p. 79: $55.90" when the copies of a width-priced row
      disagree at this width, else null. */
@@ -1341,7 +1562,15 @@
     refreshMeta();
     renderQuote();
     writeDraft();
+    // the varios paños holds rows for this quote; a new quote starts it clean
+    emit("cotizador:newquote");
     toast("Cotización nueva");
+  }
+
+  // the node test harness has no events to dispatch; the page always does
+  function emit(name) {
+    if (typeof CustomEvent === "function" && document.dispatchEvent)
+      document.dispatchEvent(new CustomEvent(name));
   }
 
   // ---------- events ----------
@@ -1445,4 +1674,25 @@
   buildFamilies();
   refreshMeta();
   restoreDraft();      // after the pickers exist, so a restored quote can paint
+
+  /* What "Varios paños" (bulk.js) needs from the calculator. It prices
+     through priceSpec and adds through addLines, so every number it shows
+     comes from this file's own rules, and it draws with this file's own
+     dropdown so it looks like the rest of the panel. */
+  window.CotizadorAPI = {
+    CATALOG, MOTORS, PT, PT_FAMILY, CUSTOM_KIND,
+    families: familyList, fabricOptions, priceSpec,
+    motorsServe, appliesTo, isDraperyFamily, railName,
+    kindsFor: fam => kindsFor("pano", appliesTo(fam)),
+    groupOf, addonUnitPrice, addonDetail,
+    lineUnit, motorUnit, lineTotal,
+    money, escapeHtml, toast,
+    getLines: () => lines,
+    addLines(next) {
+      next.forEach(l => lines.push(l));
+      renderQuote();
+    },
+    customSelect: initCustomSelect,
+  };
+  emit("cotizador:ready");
 })();
